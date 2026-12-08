@@ -27,8 +27,35 @@ export const assignSelfToNewPullRequest = async (api: Octokit, payload: PullRequ
 
   if (info.authorIsMemberOfTSTeam) {
     logger.info(`Adding ${author.login} as the assignee`)
-    await api.issues.addAssignees({ ...thisIssue, assignees: [author.login] })
+    await addAssignees(api, { ...thisIssue, assignees: [author.login] })
   } else {
     logger.info(`Skipping because they are not a TS team member`)
+  }
+}
+
+type AddAssigneesParams = Parameters<Octokit["issues"]["addAssignees"]>[0]
+
+/**
+ * GitHub sends several webhooks at once when a PR is opened, so concurrent
+ * invocations can race to add the same assignee and hit a 422 validation error.
+ * Re-fetch the issue on 422 and treat it as success if the requested assignees
+ * are already present.
+ */
+export const addAssignees = async (api: Octokit, params: AddAssigneesParams) => {
+  try {
+    await api.issues.addAssignees(params)
+  } catch (error) {
+    if ((error as { status?: number }).status === 422 && params?.assignees?.length) {
+      const { data: issue } = await api.issues.get({
+        owner: params.owner,
+        repo: params.repo,
+        issue_number: params.issue_number,
+      })
+      const existing = new Set((issue.assignees ?? []).map(a => a.login.toLowerCase()))
+      if (params.assignees.every(login => existing.has(login.toLowerCase()))) {
+        return
+      }
+    }
+    throw error
   }
 }

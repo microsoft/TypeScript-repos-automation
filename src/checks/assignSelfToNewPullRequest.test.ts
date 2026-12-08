@@ -46,6 +46,43 @@ describe(assignSelfToNewPullRequest, () => {
     })
   })
 
+  it("Ignores a 422 when the assignee is already on the PR", async () => {
+    const { mockAPI, api } = createMockGitHubClient()
+    mockAPI.issues.addAssignees.mockRejectedValue(Object.assign(new Error("Validation Failed"), { status: 422 }))
+    mockAPI.issues.get.mockResolvedValue({ data: { assignees: [{ login: "ahejlsberg" }] } })
+
+    await expect(
+      assignSelfToNewPullRequest(api, getPRFixture("opened"), getFakeLogger(), createPRInfo({ authorIsMemberOfTSTeam: true }))
+    ).resolves.toBeUndefined()
+
+    expect(mockAPI.issues.get).toHaveBeenCalledWith({
+      owner: "microsoft",
+      repo: "TypeScript",
+      issue_number: 35454,
+    })
+  })
+
+  it("Rethrows a 422 when the assignee was not added", async () => {
+    const { mockAPI, api } = createMockGitHubClient()
+    mockAPI.issues.addAssignees.mockRejectedValue(Object.assign(new Error("Validation Failed"), { status: 422 }))
+    mockAPI.issues.get.mockResolvedValue({ data: { assignees: [] } })
+
+    await expect(
+      assignSelfToNewPullRequest(api, getPRFixture("opened"), getFakeLogger(), createPRInfo({ authorIsMemberOfTSTeam: true }))
+    ).rejects.toThrow("Validation Failed")
+  })
+
+  it("Rethrows other assignment failures", async () => {
+    const { mockAPI, api } = createMockGitHubClient()
+    mockAPI.issues.addAssignees.mockRejectedValue(Object.assign(new Error("Server Error"), { status: 500 }))
+
+    await expect(
+      assignSelfToNewPullRequest(api, getPRFixture("opened"), getFakeLogger(), createPRInfo({ authorIsMemberOfTSTeam: true }))
+    ).rejects.toThrow("Server Error")
+
+    expect(mockAPI.issues.get).not.toHaveBeenCalled()
+  })
+
   it("Does not set the assignment when they have read access", async () => {
     const { mockAPI, api } = createMockGitHubClient()
     mockAPI.issues.addAssignees.mockResolvedValue({})
