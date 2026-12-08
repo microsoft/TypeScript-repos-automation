@@ -2,6 +2,7 @@ import { PullRequestEvent } from "@octokit/webhooks-types"
 import { Octokit } from "@octokit/rest"
 import type { PRInfo } from "../anyRepoHandlePullRequest.js"
 import { Logger } from "../util/logger.js"
+import { addAssignees } from "./assignSelfToNewPullRequest.js"
 
 /**
  * If a community PR comes in with a 'fixes #43' and 43 is assigned to a team member, then assign that PR
@@ -29,7 +30,7 @@ export const assignTeamMemberForRelatedPR = async (api: Octokit, payload: PullRe
   if (assignees.size) {
     const uniqueAssignees = [...assignees]
     logger.info(`Adding ${uniqueAssignees.join(", ")} as assignees`)
-    await api.issues.addAssignees({
+    await addAssignees(api, {
       repo: repo.name,
       issue_number: pull_request.number,
       owner: repo.owner.login,
